@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Menú Demo - Hamburguesería</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍔</text></svg>">
   <style>
     * { box-sizing: border-box; }
     body { font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #f5f5f5; margin: 0; padding: 16px 16px 90px 16px; }
@@ -19,7 +20,7 @@
     .precio { color: #f59e0b; font-weight: bold; font-size: 1.1rem; }
     .btn-add { background: #f59e0b; color: #000; border: none; padding: 10px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; white-space: nowrap; }
     #estado { text-align: center; margin-top: 20px; color: #aaa; }
-    
+
     /* Barra inferior del carrito */
     #carrito-bar { position: fixed; bottom: 0; left: 0; right: 0; background: #f59e0b; color: #000; padding: 14px 20px; display: none; justify-content: space-between; align-items: center; font-weight: bold; z-index: 10; }
     #carrito-bar button { background: #000; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; }
@@ -100,4 +101,253 @@
 
   <script>
     // ========= CONFIGURACIÓN DEL LOCAL =========
-    const API_URL = "
+    const API_URL = "https://script.google.com/macros/s/AKfycbzOI8E9CafXU_c23ovcRXccl9-m_fuwXr-7vIKnzWc4cuT-sTw_ssY5_uNX9luAb59AoA/exec";
+    const WHATSAPP_LOCAL = "5493774469311";
+    const NOMBRE_LOCAL = "Burger Demo";
+    // ===========================================
+
+    const params = new URLSearchParams(window.location.search);
+    const mesa = params.get("mesa");
+    const esDelivery = !mesa;
+
+    const badge = document.getElementById("modo-badge");
+    if (badge) {
+      badge.textContent = mesa ? `Mesa ${mesa}` : "Delivery / Take Away";
+    }
+    if (!esDelivery) {
+      const bloqueDelivery = document.getElementById("bloque-delivery");
+      if (bloqueDelivery) bloqueDelivery.style.display = "none";
+    }
+
+    let menuCompleto = [];
+    let carrito = [];
+
+    async function cargarMenu() {
+      const estado = document.getElementById("estado");
+      try {
+        const res = await fetch(`${API_URL}?action=menu`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || "Error al leer menú");
+
+        menuCompleto = json.data || [];
+        estado.style.display = "none";
+
+        if (menuCompleto.length === 0) {
+          estado.style.display = "block";
+          estado.textContent = "No hay productos disponibles en la planilla.";
+          return;
+        }
+
+        renderCategorias();
+        renderProductos("Todas");
+      } catch (err) {
+        estado.style.display = "block";
+        estado.textContent = "Error al cargar menú: " + err.message;
+      }
+    }
+
+    function renderCategorias() {
+      const cats = ["Todas", ...new Set(menuCompleto.map(p => p.categoria))];
+      const cont = document.getElementById("categorias");
+      cont.innerHTML = "";
+      cats.forEach((cat, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "btn-cat" + (idx === 0 ? " activa" : "");
+        btn.textContent = cat;
+        btn.onclick = () => {
+          document.querySelectorAll(".btn-cat").forEach(b => b.classList.remove("activa"));
+          btn.classList.add("activa");
+          renderProductos(cat);
+        };
+        cont.appendChild(btn);
+      });
+    }
+
+    function renderProductos(categoria) {
+      const cont = document.getElementById("productos");
+      cont.innerHTML = "";
+      const lista = categoria === "Todas"
+        ? menuCompleto
+        : menuCompleto.filter(p => p.categoria === categoria);
+
+      lista.forEach(p => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div>
+            <h3>${p.nombre}</h3>
+            <p>${p.descripcion || ""}</p>
+            <div class="precio">$${Number(p.precio).toLocaleString("es-AR")}</div>
+          </div>
+          <button class="btn-add">+ Agregar</button>
+        `;
+        card.querySelector(".btn-add").onclick = () => agregarAlCarrito(p);
+        cont.appendChild(card);
+      });
+    }
+
+    function agregarAlCarrito(prod) {
+      const existente = carrito.find(i => i.id_producto === prod.id_producto);
+      if (existente) {
+        existente.cantidad++;
+      } else {
+        carrito.push({
+          id_producto: prod.id_producto,
+          nombre_producto: prod.nombre,
+          precio_unitario: Number(prod.precio),
+          cantidad: 1,
+          modificadores_notas: ""
+        });
+      }
+      actualizarBarra();
+    }
+
+    function cambiarCantidad(idProd, delta) {
+      const item = carrito.find(i => i.id_producto === idProd);
+      if (!item) return;
+      item.cantidad += delta;
+      if (item.cantidad <= 0) {
+        carrito = carrito.filter(i => i.id_producto !== idProd);
+      }
+      actualizarBarra();
+      renderListaModal();
+      if (carrito.length === 0) cerrarModal();
+    }
+
+    function actualizarBarra() {
+      const bar = document.getElementById("carrito-bar");
+      const totalItems = carrito.reduce((acc, i) => acc + i.cantidad, 0);
+      const totalPlata = carrito.reduce((acc, i) => acc + (i.cantidad * i.precio_unitario), 0);
+
+      if (totalItems > 0) {
+        bar.style.display = "flex";
+        document.getElementById("carrito-info").textContent = `${totalItems} ítem(s) - $${totalPlata.toLocaleString("es-AR")}`;
+      } else {
+        bar.style.display = "none";
+      }
+    }
+
+    function abrirModal() {
+      document.getElementById("modal-form").style.display = "block";
+      document.getElementById("modal-exito").style.display = "none";
+      renderListaModal();
+      document.getElementById("modal-bg").style.display = "flex";
+    }
+
+    function cerrarModal() {
+      document.getElementById("modal-bg").style.display = "none";
+    }
+
+    function renderListaModal() {
+      const cont = document.getElementById("lista-carrito");
+      cont.innerHTML = "";
+      let total = 0;
+      carrito.forEach(i => {
+        const sub = i.cantidad * i.precio_unitario;
+        total += sub;
+        const row = document.createElement("div");
+        row.className = "item-row";
+        row.innerHTML = `
+          <span>${i.nombre_producto} ($${sub.toLocaleString("es-AR")})</span>
+          <div class="qty-ctrl">
+            <button onclick="cambiarCantidad('${i.id_producto}', -1)">-</button>
+            <span>${i.cantidad}</span>
+            <button onclick="cambiarCantidad('${i.id_producto}', 1)">+</button>
+          </div>
+        `;
+        cont.appendChild(row);
+      });
+      document.getElementById("modal-total").textContent = `Total: $${total.toLocaleString("es-AR")}`;
+    }
+
+    async function enviarPedido() {
+      const nombre = document.getElementById("inp-nombre").value.trim();
+      const tel = document.getElementById("inp-tel").value.trim();
+      const dir = document.getElementById("inp-dir").value.trim();
+      const pago = document.getElementById("inp-pago").value;
+
+      if (!nombre) {
+        alert("Por favor ingresá tu nombre.");
+        return;
+      }
+      if (esDelivery && !dir) {
+        alert("Por favor ingresá la dirección de envío.");
+        return;
+      }
+
+      const btn = document.getElementById("btn-confirmar");
+      btn.disabled = true;
+      btn.textContent = "Enviando...";
+
+      const estadoPagoInicial = esDelivery
+        ? (pago === "TRANSFERENCIA" ? "ESPERANDO_COMPROBANTE" : "PENDIENTE_PAGO")
+        : "CUENTA_ABIERTA";
+
+      const payload = {
+        action: "crear_pedido",
+        tipo_pedido: esDelivery ? "DELIVERY" : "SALON_QR",
+        id_mesa: mesa || "",
+        origen_destino: esDelivery ? dir : `Mesa ${mesa}`,
+        cliente_nombre: nombre,
+        telefono_whatsapp: tel,
+        estado_pago: estadoPagoInicial,
+        metodo_pago: pago,
+        costo_envio: 0,
+        atendido_por: esDelivery ? "Web Delivery" : "Cliente QR",
+        items: carrito
+      };
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || "No se pudo guardar el pedido");
+
+        const lineasItems = carrito
+          .map(i => `• ${i.cantidad}x ${i.nombre_producto} ($${(i.cantidad * i.precio_unitario).toLocaleString("es-AR")})`)
+          .join("\n");
+
+        const mensajeWsp =
+          `*Nuevo pedido - ${NOMBRE_LOCAL}*\n` +
+          `Código: *${json.id_pedido}*\n` +
+          `Modalidad: ${esDelivery ? "Delivery" : `Mesa ${mesa}`}\n` +
+          `Cliente: ${nombre}\n` +
+          (esDelivery ? `Dirección: ${dir}\n` : "") +
+          `Pago: ${pago}\n\n` +
+          `${lineasItems}\n\n` +
+          `*Total: $${Number(json.total).toLocaleString("es-AR")}*`;
+
+        const urlWsp = `https://wa.me/${WHATSAPP_LOCAL}?text=${encodeURIComponent(mensajeWsp)}`;
+
+        document.getElementById("exito-texto").textContent =
+          `Código ${json.id_pedido} por $${Number(json.total).toLocaleString("es-AR")}. Tocá el botón verde para avisarnos por WhatsApp:`;
+        document.getElementById("btn-wsp").href = urlWsp;
+
+        document.getElementById("modal-form").style.display = "none";
+        document.getElementById("modal-exito").style.display = "block";
+
+        carrito = [];
+        actualizarBarra();
+      } catch (err) {
+        alert("Error al enviar pedido: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Confirmar pedido";
+      }
+    }
+
+    function cerrarExito() {
+      document.getElementById("modal-bg").style.display = "none";
+      document.getElementById("inp-nombre").value = "";
+      document.getElementById("inp-tel").value = "";
+      document.getElementById("inp-dir").value = "";
+    }
+
+    cargarMenu();
+  </script>
+</body>
+</html>
+
