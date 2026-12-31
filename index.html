@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Menú Demo - Hamburguesería</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #121212; color: #f5f5f5; margin: 0; padding: 16px; }
+    header { text-align: center; padding-bottom: 16px; border-bottom: 1px solid #333; }
+    .badge { display: inline-block; background: #f59e0b; color: #000; padding: 4px 10px; border-radius: 12px; font-weight: bold; font-size: 0.85rem; }
+    .categorias { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0; }
+    .btn-cat { background: #262626; color: #fff; border: 1px solid #444; padding: 8px 14px; border-radius: 20px; cursor: pointer; white-space: nowrap; }
+    .btn-cat.activa { background: #f59e0b; color: #000; border-color: #f59e0b; font-weight: bold; }
+    .grid { display: grid; gap: 12px; margin-top: 10px; }
+    .card { background: #1e1e1e; border-radius: 12px; padding: 14px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #2e2e2e; }
+    .card h3 { margin: 0 0 4px 0; font-size: 1.05rem; }
+    .card p { margin: 0 0 6px 0; color: #aaa; font-size: 0.85rem; }
+    .precio { color: #f59e0b; font-weight: bold; font-size: 1.1rem; }
+    .btn-add { background: #f59e0b; color: #000; border: none; padding: 10px 16px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+    #estado { text-align: center; margin-top: 20px; color: #aaa; }
+    #carrito-bar { position: fixed; bottom: 0; left: 0; right: 0; background: #f59e0b; color: #000; padding: 14px 20px; display: none; justify-content: space-between; align-items: center; font-weight: bold; }
+    #carrito-bar button { background: #000; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1 style="margin: 0 0 6px 0;">🍔 Burger Demo</h1>
+    <div id="modo-badge" class="badge">Cargando modo...</div>
+  </header>
+
+  <div class="categorias" id="categorias"></div>
+  <div id="estado">Cargando menú...</div>
+  <div class="grid" id="productos"></div>
+
+  <div id="carrito-bar">
+    <span id="carrito-info">0 ítems - $0</span>
+    <button onclick="enviarPedido()">Confirmar pedido</button>
+  </div>
+
+  <script>
+    const API_URL = "PEGÁ_TU_URL_AQUI"; // <-- REEMPLAZAR POR TU URL /exec
+
+    const params = new URLSearchParams(window.location.search);
+    const mesa = params.get("mesa");
+    const modoBadge = document.getElementById("modo-badge");
+    modoBadge.textContent = mesa ? `Mesa ${mesa}` : "Delivery / Take Away";
+
+    let menuCompleto = [];
+    let carrito = [];
+
+    async function cargarMenu() {
+      try {
+        const res = await fetch(`${API_URL}?action=menu`);
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || "Error al leer menú");
+
+        menuCompleto = json.data || [];
+        document.getElementById("estado").style.display = "none";
+
+        if (menuCompleto.length === 0) {
+          document.getElementById("estado").style.display = "block";
+          document.getElementById("estado").textContent = "No hay productos disponibles en la planilla.";
+          return;
+        }
+
+        renderCategorias();
+        renderProductos("Todas");
+      } catch (err) {
+        document.getElementById("estado").textContent = "Error: " + err.message;
+      }
+    }
+
+    function renderCategorias() {
+      const cats = ["Todas", ...new Set(menuCompleto.map(p => p.categoria))];
+      const cont = document.getElementById("categorias");
+      cont.innerHTML = "";
+      cats.forEach((cat, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "btn-cat" + (idx === 0 ? " activa" : "");
+        btn.textContent = cat;
+        btn.onclick = () => {
+          document.querySelectorAll(".btn-cat").forEach(b => b.classList.remove("activa"));
+          btn.classList.add("activa");
+          renderProductos(cat);
+        };
+        cont.appendChild(btn);
+      });
+    }
+
+    function renderProductos(categoria) {
+      const cont = document.getElementById("productos");
+      cont.innerHTML = "";
+      const lista = categoria === "Todas"
+        ? menuCompleto
+        : menuCompleto.filter(p => p.categoria === categoria);
+
+      lista.forEach(p => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div>
+            <h3>${p.nombre}</h3>
+            <p>${p.descripcion || ""}</p>
+            <div class="precio">$${Number(p.precio).toLocaleString("es-AR")}</div>
+          </div>
+          <button class="btn-add" onclick='agregarAlCarrito(${JSON.stringify(p)})'>+ Agregar</button>
+        `;
+        cont.appendChild(card);
+      });
+    }
+
+    function agregarAlCarrito(prod) {
+      const existente = carrito.find(i => i.id_producto === prod.id_producto);
+      if (existente) {
+        existente.cantidad++;
+      } else {
+        carrito.push({
+          id_producto: prod.id_producto,
+          nombre_producto: prod.nombre,
+          precio_unitario: Number(prod.precio),
+          cantidad: 1,
+          modificadores_notas: ""
+        });
+      }
+      actualizarBarra();
+    }
+
+    function actualizarBarra() {
+      const bar = document.getElementById("carrito-bar");
+      const totalItems = carrito.reduce((acc, i) => acc + i.cantidad, 0);
+      const totalPlata = carrito.reduce((acc, i) => acc + (i.cantidad * i.precio_unitario), 0);
+
+      if (totalItems > 0) {
+        bar.style.display = "flex";
+        document.getElementById("carrito-info").textContent = `${totalItems} ítem(s) - $${totalPlata.toLocaleString("es-AR")}`;
+      } else {
+        bar.style.display = "none";
+      }
+    }
+
+    async function enviarPedido() {
+      const payload = {
+        action: "crear_pedido",
+        tipo_pedido: mesa ? "SALON_QR" : "DELIVERY",
+        id_mesa: mesa || "",
+        origen_destino: mesa ? `Mesa ${mesa}` : "Delivery (prueba)",
+        cliente_nombre: "Cliente Prueba",
+        telefono_whatsapp: "",
+        estado_pago: mesa ? "CUENTA_ABIERTA" : "PENDIENTE_PAGO",
+        metodo_pago: "EFECTIVO",
+        costo_envio: 0,
+        atendido_por: mesa ? "Cliente QR" : "Web",
+        items: carrito
+      };
+
+      try {
+        // Apps Script POST simple para evitar bloqueo CORS
+        const res = await fetch(API_URL, {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        if (json.ok) {
+          alert(`¡Pedido ${json.id_pedido} registrado! Total: $${json.total}`);
+          carrito = [];
+          actualizarBarra();
+        } else {
+          alert("Error: " + json.error);
+        }
+      } catch (err) {
+        alert("Error al enviar pedido: " + err.message);
+      }
+    }
+
+    cargarMenu();
+  </script>
+</body>
+</html>
